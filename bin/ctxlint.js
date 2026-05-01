@@ -19,6 +19,8 @@ function parseArgs(argv) {
     packet: false,
     budget: 0,
     budgetChars: 0,
+    profile: "default",
+    format: "text",
     help: false,
   };
 
@@ -36,6 +38,10 @@ function parseArgs(argv) {
       args.budget = Number(argv[++i] || 0);
     } else if (arg === "--budget-chars") {
       args.budgetChars = Number(argv[++i] || 0);
+    } else if (arg === "--profile") {
+      args.profile = argv[++i] || "default";
+    } else if (arg === "--format") {
+      args.format = argv[++i] || "text";
     } else if (arg === "--help" || arg === "-h") {
       args.help = true;
     } else {
@@ -58,7 +64,8 @@ function usage() {
     "Examples:",
     "  ctxlint trace.json --task \"fix auth timeout\"",
     "  ctxlint AGENTS.md docs/*.md --task \"add billing export\" --json",
-    "  ctxlint trace.json --task \"fix auth timeout\" --packet --budget 600",
+    "  ctxlint trace.json --task \"fix auth timeout\" --packet --budget 600 --profile openai",
+    "  ctxlint trace.json --task \"fix auth timeout\" --packet --budget-chars 500 --format messages",
     "  cat prompt.txt | ctxlint --task \"write migration\"",
   ].join("\n");
 }
@@ -85,8 +92,15 @@ async function main() {
       task: args.task || context.currentTask || "",
       budgetTokens: args.budget,
       budgetChars: args.budgetChars,
+      profile: args.profile,
     });
-    process.stdout.write(args.json ? `${JSON.stringify(optimized, null, 2)}\n` : `${optimized.packet}\n`);
+    if (args.json) {
+      process.stdout.write(`${JSON.stringify(optimized, null, 2)}\n`);
+    } else if (args.format === "messages") {
+      process.stdout.write(`${JSON.stringify(optimized.messages, null, 2)}\n`);
+    } else {
+      process.stdout.write(`${optimized.packet}\n`);
+    }
     return;
   }
 

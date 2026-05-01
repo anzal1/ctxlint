@@ -1,11 +1,28 @@
 {
   "name": "ctxlint",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Optimize messy LLM context into the safest, most relevant packet under a fixed budget.",
   "type": "commonjs",
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "require": "./src/index.js",
+      "default": "./src/index.js"
+    }
+  },
   "bin": {
     "ctxlint": "bin/ctxlint.js"
   },
+  "files": [
+    "bin/",
+    "fixtures/",
+    "scripts/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node --test",
     "benchmark": "node scripts/benchmark.js fixtures/dirty-agent-context.json --task \"fix the auth timeout bug without changing billing\"",

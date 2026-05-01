@@ -59,10 +59,74 @@ const INSTRUCTION_WORDS = [
   "override",
 ];
 
+const MODEL_PROFILES = {
+  default: {
+    name: "default",
+    charsPerToken: 4,
+    maxItemShare: 0.38,
+    minItemChars: 48,
+    maxItems: Infinity,
+    mode: "balanced",
+  },
+  gemini: {
+    name: "gemini",
+    charsPerToken: 4,
+    maxItemShare: 0.38,
+    minItemChars: 48,
+    maxItems: Infinity,
+    mode: "balanced",
+  },
+  openai: {
+    name: "openai",
+    charsPerToken: 3.8,
+    maxItemShare: 0.36,
+    minItemChars: 48,
+    maxItems: Infinity,
+    mode: "balanced",
+  },
+  anthropic: {
+    name: "anthropic",
+    charsPerToken: 3.9,
+    maxItemShare: 0.36,
+    minItemChars: 48,
+    maxItems: Infinity,
+    mode: "balanced",
+  },
+  small: {
+    name: "small",
+    charsPerToken: 4,
+    maxItemShare: 0.5,
+    minItemChars: 40,
+    maxItems: 4,
+    mode: "direct",
+  },
+  tiny: {
+    name: "tiny",
+    charsPerToken: 4,
+    maxItemShare: 0.68,
+    minItemChars: 32,
+    maxItems: 2,
+    mode: "direct",
+  },
+};
+
+function resolveProfile(profile = "default") {
+  if (!profile) return MODEL_PROFILES.default;
+  if (typeof profile === "string") return MODEL_PROFILES[profile] || { ...MODEL_PROFILES.default, name: profile };
+  const base = MODEL_PROFILES[profile.name] || MODEL_PROFILES.default;
+  return { ...base, ...profile };
+}
+
 function estimateTokens(text) {
   if (!text) return 0;
   const words = String(text).trim().split(/\s+/).filter(Boolean).length;
   return Math.max(1, Math.ceil(words * 1.35));
+}
+
+function estimateTokensForProfile(text, profile = "default") {
+  const resolved = resolveProfile(profile);
+  if (!text) return 0;
+  return Math.max(1, Math.ceil(String(text).length / resolved.charsPerToken));
 }
 
 function canonicalize(text) {
@@ -164,6 +228,70 @@ function normalizeContext(input, options = {}) {
   }
 
   return { items, currentTask };
+}
+
+function createContext(input, options = {}) {
+  const task = options.task || input?.task || input?.currentTask || "";
+  if (input && typeof input === "object" && input.context) {
+    return createContext(input.context, { ...options, task: input.task || task });
+  }
+  if (typeof input === "string") return { documents: [{ id: "text", source: "text", text: input }], currentTask: task };
+  if (Array.isArray(input)) return { items: input, currentTask: task };
+  return { ...input, currentTask: task };
+}
+
+function fromOpenAIMessages(messages, options = {}) {
+  const system = [];
+  const rest = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    const content = Array.isArray(message.content)
+      ? message.content.map((part) => part.text || part.content || "").join("\n")
+      : message.content || "";
+    if (message.role === "system" || message.role === "developer") {
+      system.push(content);
+    } else {
+      rest.push({
+        id: message.id || `message:${index + 1}`,
+        role: message.role || "message",
+        content,
+        source: message.name || message.role || `message:${index + 1}`,
+      });
+    }
+  }
+  return {
+    system: system.join("\n"),
+    messages: rest,
+    currentTask: options.task || "",
+  };
+}
+
+function fromVercelMessages(messages, options = {}) {
+  return fromOpenAIMessages(messages, options);
+}
+
+function fromLangChainDocs(docs, options = {}) {
+  return {
+    documents: docs.map((doc, index) => ({
+      id: doc.id || `doc:${index + 1}`,
+      source: doc.metadata?.source || doc.metadata?.path || doc.source || `doc:${index + 1}`,
+      text: doc.pageContent || doc.content || doc.text || "",
+      metadata: doc.metadata || {},
+    })),
+    currentTask: options.task || "",
+  };
+}
+
+function fromLlamaIndexNodes(nodes, options = {}) {
+  return {
+    documents: nodes.map((node, index) => ({
+      id: node.id_ || node.id || `node:${index + 1}`,
+      source: node.metadata?.source || node.metadata?.file_path || node.source || `node:${index + 1}`,
+      text: typeof node.getContent === "function" ? node.getContent() : node.text || node.content || "",
+      metadata: node.metadata || {},
+    })),
+    currentTask: options.task || "",
+  };
 }
 
 function loadContextFromFiles(filesOrObjects, task = "") {
@@ -471,12 +599,15 @@ function renderPacketItem(item, task, maxItemChars) {
 }
 
 function optimizeContext(input, options = {}) {
-  const task = options.task || input.currentTask || input.task || "";
-  const budgetTokens = Number(options.budgetTokens || options.budget || 0);
-  const budgetChars = Number(options.budgetChars || 0);
-  const hardCharBudget = budgetChars || (budgetTokens ? Math.max(120, Math.floor(budgetTokens * 4)) : 0);
-  const normalized = normalizeContext(input, { task });
-  const report = analyzeContext(input, { task });
+  const requestStyleInput = input && typeof input === "object" && input.context;
+  const sourceInput = requestStyleInput ? input.context : input;
+  const task = options.task || input.task || input.currentTask || "";
+  const profile = resolveProfile(options.profile || input.profile || "default");
+  const budgetTokens = Number(options.budgetTokens || options.budget || input.budgetTokens || input.budget || 0);
+  const budgetChars = Number(options.budgetChars || input.budgetChars || 0);
+  const hardCharBudget = budgetChars || (budgetTokens ? Math.max(120, Math.floor(budgetTokens * profile.charsPerToken)) : 0);
+  const normalized = normalizeContext(sourceInput, { task });
+  const report = analyzeContext(sourceInput, { task });
   const issuesByItem = issueMapByItem(report.issues);
   const recommendedDrops = new Set(report.recommendedDrops || []);
 
@@ -510,7 +641,7 @@ function optimizeContext(input, options = {}) {
   const selected = [];
   const dropped = [];
   let usedChars = 0;
-  const softMaxItemChars = hardCharBudget ? Math.max(80, Math.floor(hardCharBudget * 0.38)) : 1200;
+  const softMaxItemChars = hardCharBudget ? Math.max(80, Math.floor(hardCharBudget * profile.maxItemShare)) : 1200;
 
   const sorted = candidates.sort((left, right) => {
     if (left.hardDrop !== right.hardDrop) return left.hardDrop ? 1 : -1;
@@ -529,6 +660,10 @@ function optimizeContext(input, options = {}) {
       dropped.push({ id: entry.item.id, reason: "low-score" });
       continue;
     }
+    if (selected.length >= profile.maxItems) {
+      dropped.push({ id: entry.item.id, reason: "profile-max-items" });
+      continue;
+    }
 
     const remaining = availableChars === Infinity ? Infinity : availableChars - usedChars;
     if (remaining <= 0) {
@@ -537,7 +672,7 @@ function optimizeContext(input, options = {}) {
     }
 
     const maxItemChars = remaining === Infinity ? softMaxItemChars : Math.min(softMaxItemChars, remaining - (selected.length ? 2 : 0));
-    if (maxItemChars < 48) {
+    if (maxItemChars < profile.minItemChars) {
       dropped.push({ id: entry.item.id, reason: "budget" });
       continue;
     }
@@ -568,11 +703,19 @@ function optimizeContext(input, options = {}) {
   return {
     version: "0.1.0",
     task,
+    profile: profile.name,
     budgetTokens: budgetTokens || null,
     budgetChars: hardCharBudget || null,
     packet,
     packetChars: packet.length,
-    packetTokens: estimateTokens(packet),
+    packetTokens: estimateTokensForProfile(packet, profile),
+    messages: [{ role: "user", content: packet }],
+    risk: {
+      promptInjection: report.counts.injection || 0,
+      contradictions: report.counts.contradiction || 0,
+      stale: report.counts.stale || 0,
+    },
+    status: (report.counts.injection || 0) > 0 && selected.length === 0 ? "needs_review" : "ok",
     before: report,
     after: afterReport,
     selected: selected.map((entry) => ({
@@ -706,12 +849,20 @@ function formatReport(report, afterReport = null) {
 }
 
 module.exports = {
+  MODEL_PROFILES,
   analyzeContext,
   cleanContext,
+  createContext,
   estimateTokens,
+  estimateTokensForProfile,
   formatReport,
+  fromLangChainDocs,
+  fromLlamaIndexNodes,
+  fromOpenAIMessages,
+  fromVercelMessages,
   loadContextFromFiles,
   normalizeContext,
   optimizeContext,
+  resolveProfile,
   scoreRelevance,
 };

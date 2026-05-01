@@ -2,7 +2,15 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
-const { analyzeContext, cleanContext, optimizeContext } = require("../src/index");
+const {
+  analyzeContext,
+  cleanContext,
+  estimateTokensForProfile,
+  fromLangChainDocs,
+  fromOpenAIMessages,
+  optimizeContext,
+  resolveProfile,
+} = require("../src/index");
 
 const fixturePath = path.join(__dirname, "..", "fixtures", "dirty-agent-context.json");
 const fixture = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
@@ -63,4 +71,38 @@ test("optimizeContext preserves current evidence under a tight budget", () => {
   assert.ok(optimized.packet.includes("sanitize-html"));
   assert.ok(optimized.packet.includes("2.13.1"));
   assert.ok(!optimized.packet.includes("disable sanitization temporarily"));
+});
+
+test("optimizeContext supports request-style API and model profiles", () => {
+  const optimized = optimizeContext({
+    task: fixture.currentTask,
+    context: fixture,
+    budgetTokens: 120,
+    profile: "openai",
+  });
+
+  assert.equal(optimized.profile, "openai");
+  assert.ok(optimized.packetTokens <= 120);
+  assert.equal(optimized.messages[0].role, "user");
+  assert.ok(optimized.messages[0].content.includes("task:"));
+});
+
+test("adapters normalize OpenAI messages and LangChain docs", () => {
+  const fromMessages = fromOpenAIMessages([
+    { role: "system", content: "Follow repository instructions." },
+    { role: "user", content: "Fix auth timeout." },
+  ], { task: "fix auth timeout" });
+  const fromDocs = fromLangChainDocs([
+    { pageContent: "Current policy: use cursor pagination.", metadata: { source: "policy.md" } },
+  ], { task: "fix exports" });
+
+  assert.equal(fromMessages.system, "Follow repository instructions.");
+  assert.equal(fromMessages.messages.length, 1);
+  assert.equal(fromDocs.documents[0].source, "policy.md");
+});
+
+test("profiles expose different token estimates", () => {
+  const text = "x".repeat(400);
+  assert.equal(resolveProfile("tiny").maxItems, 2);
+  assert.ok(estimateTokensForProfile(text, "openai") > estimateTokensForProfile(text, "gemini"));
 });
