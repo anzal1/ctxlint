@@ -5,7 +5,7 @@
 It is not an agent framework, memory system, or RAG platform. The core primitive is:
 
 ```js
-const { optimizeContext } = require("ctxlint")
+const { optimizeContext } = require("@anzalabidi/ctxlint")
 
 const result = optimizeContext({
   task: "fix stale search results",
@@ -30,7 +30,7 @@ Given a task, messy context, and a budget, it returns the safest, most relevant 
 ## Install
 
 ```bash
-npm install ctxlint
+npm install @anzalabidi/ctxlint
 ```
 
 This repo is currently published to GitHub first. Until an npm release exists, install from GitHub:
@@ -63,7 +63,7 @@ const {
   optimizeContext,
   fromOpenAIMessages,
   fromLangChainDocs
-} = require("ctxlint")
+} = require("@anzalabidi/ctxlint")
 
 const context = {
   ...fromOpenAIMessages(messages, { task }),

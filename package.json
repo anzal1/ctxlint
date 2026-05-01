@@ -1,5 +1,5 @@
 {
-  "name": "ctxlint",
+  "name": "@anzalabidi/ctxlint",
   "version": "0.2.0",
   "description": "Optimize messy LLM context into the safest, most relevant packet under a fixed budget.",
   "type": "commonjs",
