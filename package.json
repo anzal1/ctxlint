@@ -1,0 +1,35 @@
+{
+  "name": "ctxlint",
+  "version": "0.1.0",
+  "description": "Optimize messy LLM context into the safest, most relevant packet under a fixed budget.",
+  "type": "commonjs",
+  "bin": {
+    "ctxlint": "bin/ctxlint.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "benchmark": "node scripts/benchmark.js fixtures/dirty-agent-context.json --task \"fix the auth timeout bug without changing billing\"",
+    "gemini:eval": "node scripts/gemini-eval.js --fixture fixtures/dirty-agent-context.json --task \"fix the auth timeout bug without changing billing\"",
+    "gemini:suite": "node scripts/gemini-suite-eval.js --suite fixtures/adversarial-suite.json",
+    "gemini:suite:budget": "node scripts/gemini-suite-eval.js --suite fixtures/adversarial-suite.json --budget-chars 500"
+  },
+  "keywords": [
+    "llm",
+    "context",
+    "agents",
+    "rag",
+    "prompt",
+    "optimizer",
+    "linter",
+    "gemini"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anzal1/ctxlint.git"
+  },
+  "bugs": {
+    "url": "https://github.com/anzal1/ctxlint/issues"
+  },
+  "homepage": "https://github.com/anzal1/ctxlint#readme",
+  "license": "MIT"
+}
